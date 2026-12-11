@@ -2,6 +2,7 @@
 // API_URL: Apps Script 웹 앱 주소. 비워 두면 이 기기 안에서만 도는 시험 모드입니다.
 window.SA = {
   API_URL: 'https://script.google.com/macros/s/AKfycbxJCujkjh1_zor7UQtpdrp6Hj4t98IZiTgtLiYXswLVCb-LIIy3gbVr6_BSQXIb0CSL7Q/exec',
+  SHEET_URL: 'https://docs.google.com/spreadsheets/d/1hCwYHonVxw8Luu-YhlEkD6oBQ6UOnBT5WWlwIY95xh0/edit',
   DEPT: '광주보건대학교 시니어운동처방학과',
   SECTIONS: {
     applicant: {

@@ -57,7 +57,7 @@ const badge = (s, k, v) => k === s.statusKey || fieldOf(s, k)?.type === 'select'
 function header() {
   const n = k => S.recs.filter(r => r.section === k && r.via === 'form' && !r.seen).length;
   return `<header><div><b>학생 관리</b><div class="muted">${esc(SA.DEPT)}</div></div>
-    <div class="row"><button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
+    <div class="row">${SA.SHEET_URL ? `<a class="btn ghost sm" href="${SA.SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">시트 열기</a>` : ''}<button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
     ${SAStore.demo ? '<div class="demo">시험 모드: 이 기기 브라우저에만 저장됩니다. 실제 개인정보는 구글 시트 연결 뒤에 입력하세요.</div>' : ''}
     <div class="tabs">${Object.entries(SA.SECTIONS).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
 }
