@@ -8,9 +8,13 @@ window.SAStore = (() => {
   async function demo(action, p) {
     const d = demoDb();
     if (action === 'submit') { d.records.push({ id: crypto.randomUUID(), section: p.section, data: p.data, created: now(), updated: now(), via: 'form' }); demoPut(d); return { ok: true }; }
-    if (p.pw !== DEMO_PW) return { ok: false, error: '비밀번호가 맞지 않습니다.' };
-    if (action === 'login') return { ok: true };
-    if (action === 'list') return { ok: true, records: d.records, templates: d.templates };
+    const role = p.pw === DEMO_PW ? 'admin' : p.pw === 'staff12345' ? 'staff' : null;
+    if (!role) return { ok: false, error: '비밀번호가 맞지 않습니다.' };
+    if (action === 'login') return { ok: true, role };
+    if (action === 'move') { d.records = d.records.filter(x => x.id !== p.oldId); d.records.push({ ...p.record, created: now(), updated: now() }); demoPut(d); return { ok: true }; }
+    if (action === 'del' && role !== 'admin') return { ok: false, error: '삭제는 관리자만 할 수 있습니다.' };
+    if (role !== 'admin' && [].concat(p.record || [], p.records || []).some(r => r && r.section === 'counsel')) return { ok: false, error: '상담 기록은 관리자만 다룰 수 있습니다.' };
+    if (action === 'list') return { ok: true, records: d.records.filter(r => role === 'admin' || r.section !== 'counsel'), templates: d.templates };
     if (action === 'save') {
       const r = p.record, i = d.records.findIndex(x => x.id === r.id);
       if (i < 0) d.records.push({ ...r, id: r.id || crypto.randomUUID(), created: now(), updated: now() });

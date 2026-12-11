@@ -5,13 +5,14 @@
  * 3) 배포 > 새 배포 > 웹 앱, 실행: 나, 액세스: 모든 사용자 로 배포하고 나온 URL을 config.js의 API_URL에 넣습니다.
  * 시트는 공유하지 마세요. 입력 링크로는 제출만 되고, 목록은 관리자 비밀번호가 맞을 때만 내보냅니다.
  */
-const SECTIONS = ['applicant', 'student', 'alumni'];
+const SECTIONS = ['applicant', 'student', 'alumni', 'counsel'];
+const ADMIN_ONLY = ['counsel'];
 const COLS = ['id', 'section', 'name', 'year', 'status', 'phone', 'via', 'seen', 'from', 'created', 'updated', 'data'];
-const YEAR = { applicant: 'year', student: 'entry', alumni: 'grad' };
-const STATUS = { applicant: 'status', student: 'status', alumni: 'work' };
+const YEAR = { applicant: 'year', student: 'entry', alumni: 'grad', counsel: 'year' };
+const STATUS = { applicant: 'status', student: 'status', alumni: 'work', counsel: 'status' };
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('학생관리').addItem('관리자 비밀번호 설정', 'setPassword').addToUi();
+  SpreadsheetApp.getUi().createMenu('학생관리').addItem('관리자 비밀번호 설정', 'setPassword').addItem('조교 비밀번호 설정', 'setStaffPassword').addToUi();
 }
 
 function init() { sheet('records'); sheet('settings'); }
@@ -28,6 +29,19 @@ function setPassword() {
   ui.alert('설정했습니다.');
 }
 
+function setStaffPassword() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('조교 비밀번호', '관리자 비밀번호와 다르게, 10자 이상으로 정하세요. 조교는 삭제를 할 수 없습니다.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const pw = r.getResponseText();
+  if (pw.length < 10) { ui.alert('10자 이상으로 정하세요.'); return; }
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('PW_HASH') && hash(pw, p.getProperty('PW_SALT')) === p.getProperty('PW_HASH')) { ui.alert('관리자 비밀번호와 다르게 정하세요.'); return; }
+  const salt = Utilities.getUuid();
+  p.setProperties({ STAFF_SALT: salt, STAFF_HASH: hash(pw, salt) });
+  ui.alert('설정했습니다.');
+}
+
 function hash(pw, salt) {
   return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + pw, Utilities.Charset.UTF_8));
 }
@@ -37,10 +51,11 @@ function checkPw(pw) {
   if (fails >= 10) throw new Error('비밀번호를 여러 번 틀려 10분간 잠겼습니다.');
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('PW_HASH')) throw new Error('관리자 비밀번호가 아직 설정되지 않았습니다.');
-  if (hash(String(pw || ''), p.getProperty('PW_SALT')) !== p.getProperty('PW_HASH')) {
-    cache.put('fails', String(fails + 1), 600);
-    throw new Error('비밀번호가 맞지 않습니다.');
-  }
+  const s = String(pw || '');
+  if (hash(s, p.getProperty('PW_SALT')) === p.getProperty('PW_HASH')) return 'admin';
+  if (p.getProperty('STAFF_HASH') && hash(s, p.getProperty('STAFF_SALT')) === p.getProperty('STAFF_HASH')) return 'staff';
+  cache.put('fails', String(fails + 1), 600);
+  throw new Error('비밀번호가 맞지 않습니다.');
 }
 
 function sheet(name) {
@@ -60,11 +75,17 @@ function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
     if (p.action === 'submit') return out(submit(p));
-    checkPw(p.pw);
-    if (p.action === 'login') return out({ ok: true });
-    if (p.action === 'list') return out({ ok: true, records: readAll(), templates: getSetting('templates') });
+    const role = checkPw(p.pw);
+    if (p.action === 'login') return out({ ok: true, role: role });
+    if (role !== 'admin') {
+      const touches = [].concat(p.record || [], p.records || []).some(r => r && ADMIN_ONLY.indexOf(r.section) >= 0);
+      if (touches) return out({ ok: false, error: '상담 기록은 관리자만 다룰 수 있습니다.' });
+    }
+    if (p.action === 'list') return out({ ok: true, records: readAll().filter(r => role === 'admin' || ADMIN_ONLY.indexOf(r.section) < 0), templates: getSetting('templates') });
     if (p.action === 'save') return out(withLock(() => saveRec(p.record)));
     if (p.action === 'bulk') return out(withLock(() => bulkSave(p.records || [])));
+    if (p.action === 'move') return out(withLock(() => { const r = saveRec(p.record); if (!r.ok) return r; return delRec(p.oldId); }));
+    if (p.action === 'del' && role !== 'admin') return out({ ok: false, error: '삭제는 관리자만 할 수 있습니다.' });
     if (p.action === 'del') return out(withLock(() => delRec(p.id)));
     if (p.action === 'templates') return out(withLock(() => { setSetting('templates', p.templates); return { ok: true }; }));
     return out({ ok: false, error: '알 수 없는 요청' });

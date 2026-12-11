@@ -16,8 +16,8 @@ function field(f) {
 if (!sec) {
   app.innerHTML = `<div class="card done"><b>잘못된 링크입니다.</b><p class="muted">학과에서 받은 링크를 다시 확인해 주세요.</p></div>`;
 } else {
-  const fs = sec.fields.filter(f => !f.admin), c = SA.CONSENT;
-  app.innerHTML = `<h1 style="margin-top:12px">${esc(sec.title)} 정보 입력</h1><p class="muted" style="margin:0 0 16px">${esc(SA.DEPT)}</p>
+  const fs = sec.fields.filter(f => !f.admin && !f.auto), c = SA.CONSENT;
+  app.innerHTML = `<h1 style="margin-top:12px">${esc(key === 'counsel' ? '상담 사전 설문' : sec.title + ' 정보 입력')}</h1><p class="muted" style="margin:0 0 16px">${esc(SA.DEPT)}</p>
     ${SAStore.demo ? '<div class="demo">시험 모드입니다. 실제 개인정보는 입력하지 마세요.</div>' : ''}
     <div class="card"><div class="form">${fs.map(field).join('')}</div></div>
     <div class="card"><h2>개인정보 수집·이용 동의</h2>
@@ -33,6 +33,7 @@ if (!sec) {
     if (data.phone && !/^0\d{1,2}-?\d{3,4}-?\d{4}$/.test(data.phone)) { err.textContent = '연락처 형식을 확인해 주세요.'; return; }
     if (!document.getElementById('agree').checked) { err.textContent = '개인정보 수집·이용 동의에 체크해 주세요.'; return; }
     sec.fields.filter(f => f.admin && f.def).forEach(f => { data[f.k] = f.def; });
+    sec.fields.filter(f => f.auto === 'year').forEach(f => { data[f.k] = new Date().getFullYear(); });
     data.consentAt = new Date().toISOString();
     const b = document.getElementById('go'); b.disabled = true; b.textContent = '보내는 중';
     try {

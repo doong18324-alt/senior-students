@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const IDLE_MS = 15 * 60 * 1000;
-const S = { pw: null, recs: [], tpls: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
+const S = { role: null, pw: null, recs: [], tpls: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
 let idle;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
@@ -25,19 +25,22 @@ function poke() { clearTimeout(idle); if (S.pw) idle = setTimeout(() => lock('15
 function loginView(msg = '') {
   app.innerHTML = `<div class="lock"><h1>학생 관리</h1><p class="muted">${esc(SA.DEPT)}</p>
     <div class="card">${SAStore.demo ? '<div class="demo">시험 모드입니다. 비밀번호는 senior1460 입니다. 실제 개인정보는 입력하지 마세요.</div>' : ''}
-      <label class="field"><span>관리자 비밀번호</span><input class="input" type="password" id="pw" autocomplete="current-password"></label>
+      <label class="field"><span>관리자 또는 조교 비밀번호</span><input class="input" type="password" id="pw" autocomplete="current-password"></label>
       <div class="err" id="err">${esc(msg)}</div><button class="btn block" id="go">열기</button></div></div>`;
   const go = async () => {
     $('#go').disabled = true; $('#err').textContent = '';
     S.pw = $('#pw').value;
-    try { await api('login'); await load(); poke(); main(); }
+    try { S.role = (await api('login')).role || 'admin'; await load(); poke(); main(); }
     catch (e) { S.pw = null; $('#err').textContent = e.message; $('#go').disabled = false; }
   };
   $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
 }
 async function load() { const r = await api('list'); S.recs = r.records || []; S.tpls = normTpl(r.templates); }
 function normTpl(t) {
-  if (t && t.items) return t;
+  if (t && t.items) {
+    SA.TEMPLATES.forEach(x => { if (!t.items.some(y => y.id === x.id)) t.items.push({ ...x }); if (x.folder && !t.folders.includes(x.folder)) t.folders.push(x.folder); });
+    return t;
+  }
   const items = structuredClone(Array.isArray(t) ? t : SA.TEMPLATES).map(x => ({ folder: '기타', ...x }));
   return { folders: [...new Set([...SA.FOLDERS, ...items.map(x => x.folder)])], items };
 }
@@ -57,9 +60,9 @@ const badge = (s, k, v) => k === s.statusKey || fieldOf(s, k)?.type === 'select'
 function header() {
   const n = k => S.recs.filter(r => r.section === k && r.via === 'form' && !r.seen).length;
   return `<header><div><b>학생 관리</b><div class="muted">${esc(SA.DEPT)}</div></div>
-    <div class="row">${SA.SHEET_URL ? `<a class="btn ghost sm" href="${SA.SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">시트 열기</a>` : ''}<button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
+    <div class="row">${S.role === 'staff' ? '<span class="badge" style="align-self:center">조교</span>' : ''}${SA.SHEET_URL && S.role !== 'staff' ? `<a class="btn ghost sm" href="${SA.SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">시트 열기</a>` : ''}<button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
     ${SAStore.demo ? '<div class="demo">시험 모드: 이 기기 브라우저에만 저장됩니다. 실제 개인정보는 구글 시트 연결 뒤에 입력하세요.</div>' : ''}
-    <div class="tabs">${Object.entries(SA.SECTIONS).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
+    <div class="tabs">${Object.entries(SA.SECTIONS).filter(([, s]) => !(s.adminOnly && S.role === 'staff')).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
 }
 function bindHeader() {
   $('#lk').onclick = () => lock();
@@ -83,7 +86,7 @@ function listView() {
         <select class="input" id="fs" style="width:auto"><option value="all">전체 ${fieldOf(s, s.statusKey).label}</option>${st.map(v => `<option ${v === S.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
         <input class="input grow" id="q" placeholder="이름, 연락처, 메모 검색" value="${esc(S.q)}" style="min-width:150px">
       </div>
-      <div class="row" style="margin-bottom:12px"><button class="btn" id="add">${s.title} 추가</button><button class="btn ghost" id="link">입력 링크 복사</button><button class="btn ghost" id="csv">엑셀(CSV)</button><button class="btn ghost" id="imp">엑셀 불러오기</button><button class="btn ghost" id="tplx">입력 양식 받기</button><input type="file" id="impf" accept=".xlsx,.xls,.csv" hidden></div>
+      <div class="row" style="margin-bottom:12px"><button class="btn" id="add">${s.title} 추가</button><button class="btn ghost" id="link">입력 링크 복사</button><button class="btn ghost" id="csv">엑셀 받기</button><button class="btn ghost" id="imp">엑셀 불러오기</button><button class="btn ghost" id="tplx">입력 양식 받기</button><input type="file" id="impf" accept=".xlsx,.xls,.csv" hidden></div>
       <div class="tw"><table><thead><tr>${s.list.map(k => `<th>${esc(fieldOf(s, k).label)}</th>`).join('')}</tr></thead>
       <tbody>${rs.map(r => `<tr data-id="${r.id}">${s.list.map(k => `<td>${badge(s, k, r.data[k])}${k === 'name' && r.via === 'form' && !r.seen ? '<span class="new">새</span>' : ''}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${s.list.length}" class="muted" style="padding:28px">등록된 ${s.title}이 없습니다.</td></tr>`}</tbody></table></div>
     </div>
@@ -95,10 +98,10 @@ function listView() {
   $('#add').onclick = () => detail();
   $('#link').onclick = () => copy(formLink(S.tab), `${s.title} 입력 링크를 복사했습니다.`);
   $('#csv').onclick = () => {
-    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const out = [s.fields.map(f => q(f.label)).join(','), ...rs.map(r => s.fields.map(f => q(r.data[f.k])).join(','))];
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
-    a.download = `${s.title}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    const ws = XLSX.utils.aoa_to_sheet([s.fields.map(f => f.label), ...rs.map(r => s.fields.map(f => r.data[f.k] ?? ''))]);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, s.title);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `${s.title}_${S.year === 'all' ? '전체' : S.year}_${new Date().toISOString().slice(0, 10)}.xlsx`; a.click();
   };
   $('#imp').onclick = () => $('#impf').click();
   $('#impf').onchange = e => readSheet(e.target.files[0]);
@@ -190,16 +193,19 @@ function input(f, v) {
 }
 const NEXT = { applicant: 'student', student: 'alumni' };
 
-function detail(rec) {
+function detail(rec, preset) {
   const s = sec(), d = rec ? rec.data : Object.fromEntries(s.fields.filter(f => f.def).map(f => [f.k, f.def]));
   if (!rec && s.yearKey) d[s.yearKey] = S.year !== 'all' ? Number(S.year) : new Date().getFullYear();
+  if (!rec && preset) Object.assign(d, preset);
   const nx = NEXT[S.tab];
   app.innerHTML = header() + `
     <div class="card"><div class="row" style="margin-bottom:12px"><h2 style="margin:0" class="grow">${rec ? esc(d.name) : s.title + ' 추가'}</h2><button class="btn ghost sm" id="back">목록</button></div>
       ${rec && rec.via === 'form' ? `<p class="note" style="margin-top:-4px">입력 링크로 제출됨 · 동의 ${esc(String(d.consentAt || '').slice(0, 10))}</p>` : ''}
       <div class="form">${s.fields.map(f => `<label class="field ${f.full ? 'full' : ''}"><span>${esc(f.label)}${f.req ? ' <i>*</i>' : ''}${f.admin ? ' · 관리' : ''}</span>${input(f, d[f.k])}</label>`).join('')}</div>
       <div class="err" id="err"></div>
-      <div class="row"><button class="btn" id="sv">저장</button>${rec && nx ? `<button class="btn ghost" id="mv">${SA.SECTIONS[nx].title}으로 이동</button>` : ''}${rec ? '<button class="btn red" id="del">삭제</button>' : ''}</div></div>
+      <div class="row"><button class="btn" id="sv">저장</button>${rec && nx ? `<button class="btn ghost" id="mv">${SA.SECTIONS[nx].title}으로 이동</button>` : ''}${rec && S.role !== 'staff' ? '<button class="btn red" id="del">삭제</button>' : ''}</div></div>
+    ${rec && S.tab === 'student' && S.role !== 'staff' ? counselPanel(d) : ''}
+    ${S.tab === 'counsel' ? studentPanel(d) : ''}
     ${rec ? `<div class="card"><h2>안내 문구 보내기</h2><div class="row"><select class="input grow" id="tp">${S.tpls.folders.map(f => `<optgroup label="${esc(f)}">${S.tpls.items.filter(t => t.folder === f).map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn ghost" id="tc">이름 넣어 복사</button></div>
       <p class="note">${d.phone ? '연락처 ' + esc(d.phone) + ' · ' : ''}복사한 뒤 문자나 카카오톡에 붙여 넣으세요.</p></div>` : ''}`;
   bindHeader();
@@ -219,22 +225,41 @@ function detail(rec) {
     if (nx === 'student') nd.entry = nd.entry || o.year || new Date().getFullYear();
     if (nx === 'alumni') nd.grad = nd.grad || new Date().getFullYear();
     try {
-      await api('save', { record: { id: crypto.randomUUID(), section: nx, data: nd, via: 'admin', seen: true, from: rec.id } });
-      await api('del', { id: rec.id }); await load();
+      await api('move', { record: { id: crypto.randomUUID(), section: nx, data: nd, via: 'admin', seen: true, from: rec.id }, oldId: rec.id }); await load();
       Object.assign(S, { tab: nx, year: 'all', status: 'all', q: '' }); toast(`${t.title}으로 옮겼습니다. 빈 항목을 채워 주세요.`);
       detail(S.recs.filter(r => r.section === nx).find(r => r.from === rec.id));
     } catch (e) { $('#err').textContent = e.message; }
   };
-  if (rec) {
+  if (rec && $('#del')) {
     let armed = false;
     $('#del').onclick = async () => {
       if (!armed) { armed = true; $('#del').textContent = '한 번 더 누르면 삭제'; setTimeout(() => { armed = false; const b = $('#del'); if (b) b.textContent = '삭제'; }, 3000); return; }
       try { await api('del', { id: rec.id }); await load(); toast('삭제했습니다.'); listView(); } catch (e) { $('#err').textContent = e.message; }
     };
-    $('#tc').onclick = () => { const t = S.tpls.items.find(x => x.id === $('#tp').value); if (!t) return; copy(fill(t.body, d, S.tab), '문구를 복사했습니다.'); };
+  }
+  app.querySelectorAll('[data-cid]').forEach(el => el.onclick = () => { S.tab = 'counsel'; detail(S.recs.find(r => r.id === el.dataset.cid)); });
+  if ($('#cadd')) $('#cadd').onclick = () => { S.tab = 'counsel'; detail(null, { sid: d.sid, name: d.name, grade: d.grade, phone: d.phone, status: '예정' }); };
+  if ($('#sgo')) $('#sgo').onclick = () => { const st = studentOf(d); if (st) { S.tab = 'student'; detail(st); } };
+  if (rec) {
+    $('#tc').onclick = () => { const t = S.tpls.items.find(x => x.id === $('#tp').value); if (!t) return; copy(fill(t.body, d, t.link || S.tab), '문구를 복사했습니다.'); };
   }
 }
 const fill = (body, d, k) => body.replaceAll('{이름}', d.name || '').replaceAll('{링크}', formLink(k));
+const studentOf = d => S.recs.find(r => r.section === 'student' && ((d.sid && String(r.data.sid) === String(d.sid)) || (!d.sid && r.data.name === d.name)));
+function counselPanel(d) {
+  const list = S.recs.filter(r => r.section === 'counsel' && ((d.sid && String(r.data.sid) === String(d.sid)) || (!d.sid && r.data.name === d.name)))
+    .sort((a, b) => String(b.data.cdate || b.created).localeCompare(String(a.data.cdate || a.created)));
+  return `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0" class="grow">상담 기록 ${list.length}건</h2><button class="btn ghost sm" id="cadd">상담 기록 추가</button></div>
+    ${list.map(r => `<div data-cid="${r.id}" style="cursor:pointer;padding:10px 0;border-top:1px solid var(--line)"><div class="row"><b>${esc(r.data.cdate || '상담일 미정')}</b><span class="badge b-${esc(r.data.status)}">${esc(r.data.status || '-')}</span><span class="muted">${esc(r.data.topic || '')}</span></div>
+      <div class="note" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.data.note || r.data.want || r.data.hard || '')}</div></div>`).join('') || '<p class="note">아직 상담 기록이 없습니다.</p>'}</div>`;
+}
+function studentPanel(d) {
+  const st = studentOf(d);
+  if (!st) return '';
+  const x = st.data;
+  return `<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0" class="grow">재학생 정보</h2><button class="btn ghost sm" id="sgo">재학생 화면</button></div>
+    <p class="note">${esc(x.entry || '')}년 입학 · ${esc(x.grade || '-')}학년 · ${esc(x.status || '-')} · 국가장학금 ${esc(x.kosaf || '-')}${x.job ? ' · ' + esc(x.job) : ''}${x.cert ? '<br>보유 자격증: ' + esc(x.cert) : ''}${x.memo ? '<br>관리 메모: ' + esc(x.memo) : ''}</p></div>`;
+}
 
 function tplView() {
   const T = S.tpls, cur = S.folder, list = T.items.filter(t => cur === 'all' || t.folder === cur);
@@ -258,7 +283,7 @@ function tplView() {
   const persist = async msg => { try { await api('templates', { templates: S.tpls }); toast(msg); } catch (e) { toast(e.message); } };
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.folder = b.dataset.f; S.open = null; tplView(); });
   app.querySelectorAll('[data-open]').forEach(c => c.onclick = () => { S.open = c.dataset.open; tplView(); });
-  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); copy(T.items.find(t => t.id === b.dataset.copy).body.replaceAll('{링크}', formLink('student'))); });
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); { const t = T.items.find(t => t.id === b.dataset.copy); copy(t.body.replaceAll('{링크}', formLink(t.link || 'student'))); } });
   $('#nf').onclick = async () => {
     const n = (prompt('새 폴더 이름') || '').trim(); if (!n) return;
     if (T.folders.includes(n)) { toast('같은 이름의 폴더가 있습니다.'); return; }

@@ -61,13 +61,36 @@ window.SA = {
       ],
       list: ['grad', 'name', 'phone', 'work', 'org', 'role', 'contact'],
     },
+    counsel: {
+      title: '상담', yearKey: 'year', statusKey: 'status', adminOnly: true,
+      fields: [
+        { k: 'year', label: '상담연도', type: 'number', req: true, auto: 'year' },
+        { k: 'sid', label: '학번', req: true },
+        { k: 'name', label: '성명', req: true },
+        { k: 'grade', label: '학년', type: 'select', opts: ['1', '2', '3', '4'], req: true },
+        { k: 'phone', label: '연락처', type: 'tel' },
+        { k: 'topic', label: '상담 희망 주제', type: 'select', opts: ['진로·취업', '학업·성적', '자격증', '학교생활', '장학·경제', '휴학·복학', '기타'], req: true },
+        { k: 'satisfy', label: '요즘 학교생활 만족도', type: 'select', opts: ['매우 만족', '만족', '보통', '불만족', '매우 불만족'] },
+        { k: 'career', label: '희망 진로·분야' },
+        { k: 'cert', label: '준비 중인 자격증' },
+        { k: 'work', label: '아르바이트·근무', type: 'select', opts: ['하지 않음', '주 10시간 미만', '주 10~20시간', '주 20시간 이상'] },
+        { k: 'hard', label: '요즘 어려운 점', type: 'textarea', full: true },
+        { k: 'want', label: '상담 때 이야기하고 싶은 내용', type: 'textarea', full: true },
+        { k: 'status', label: '상담 상태', type: 'select', opts: ['신청', '예정', '완료'], admin: true, def: '신청' },
+        { k: 'cdate', label: '상담일', type: 'date', admin: true },
+        { k: 'note', label: '상담 내용', type: 'textarea', full: true, admin: true },
+        { k: 'action', label: '후속 조치', type: 'textarea', full: true, admin: true },
+        { k: 'next', label: '다음 상담일', type: 'date', admin: true },
+      ],
+      list: ['year', 'cdate', 'sid', 'name', 'grade', 'topic', 'status'],
+    },
   },
   CONSENT: {
     items: '성명, 생년월일, 연락처, 이메일 및 이 양식에 입력한 항목',
     purpose: '입학 상담·학사 안내·장학 안내·졸업생 진로 관리 및 학과 소식 전달',
     keep: '목적 달성 시까지(졸업생은 동의 철회 시까지) 보관 후 파기',
   },
-  FOLDERS: ['장학', '입학', '학사', '졸업생'],
+  FOLDERS: ['장학', '입학', '학사', '상담', '졸업생'],
   TEMPLATES: [
     { id: 't1', folder: '장학', title: '국가장학금 신청 안내', body: `[광주보건대 시니어운동처방학과] {이름}님, 국가장학금 신청 안내드립니다.
 
@@ -92,6 +115,10 @@ window.SA = {
     { id: 't4', folder: '학사', title: '정보 입력 요청(링크)', body: `[광주보건대 시니어운동처방학과] {이름}님, 학과 관리용 정보 입력을 부탁드립니다.
 
 아래 링크에서 2분 정도면 마칠 수 있습니다.
+{링크}` },
+    { id: 't6', folder: '상담', link: 'counsel', title: '상담 사전 설문 요청', body: `[광주보건대 시니어운동처방학과] {이름}님, 상담 전에 아래 링크에서 간단한 설문을 작성해 주세요.
+
+상담 때 그 내용을 보면서 이야기하겠습니다. 3분 정도 걸립니다.
 {링크}` },
     { id: 't5', folder: '졸업생', title: '졸업생 근황 조사', body: `[광주보건대 시니어운동처방학과] {이름}님, 잘 지내시죠?
 
