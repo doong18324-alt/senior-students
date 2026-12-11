@@ -1,0 +1,62 @@
+
+:root{--bg:#f5f5f7;--card:#fff;--ink:#1d1d1f;--sub:#6e6e73;--line:#e5e5ea;--blue:#0071e3;--g:#34c759;--y:#ff9f0a;--r:#ff3b30}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 18px}
+header b{font-size:20px;letter-spacing:-.02em}
+header .muted{font-size:13px}
+h1{font-size:28px;letter-spacing:-.03em;margin:4px 0 8px}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.02em}
+.muted{color:var(--sub)}
+.card{background:var(--card);border-radius:18px;padding:20px;margin-bottom:14px}
+.btn{border:0;border-radius:12px;padding:12px 18px;font-size:16px;font-weight:600;background:var(--blue);color:#fff;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:#e8e8ed;color:var(--ink)}
+.btn.red{background:#fde8e7;color:var(--r)}
+.btn.sm{padding:8px 12px;font-size:14px;border-radius:10px}
+.btn.block{display:block;width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+.input,select.input,textarea.input{width:100%;font-size:16px;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-family:inherit;color:var(--ink)}
+textarea.input{min-height:90px;resize:vertical}
+.form{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:720px){.form{grid-template-columns:1fr 1fr}.form .full{grid-column:1/-1}}
+.field span{display:block;font-size:13px;color:var(--sub);margin-bottom:5px;font-weight:600}
+.field span i{color:var(--r);font-style:normal}
+.lock{max-width:420px;margin:12vh auto 0;text-align:center}
+.lock .card{text-align:left}
+.err{color:var(--r);font-size:14px;min-height:20px;margin:8px 0 0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border-radius:16px;padding:12px 8px;text-align:center}
+.stat .k{font-size:13px;color:var(--sub);font-weight:600}
+.stat .v{font-size:24px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:13px;color:var(--sub);margin-left:2px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+th{font-size:13px;color:var(--sub);font-weight:600}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f9f9fb}
+.tw{overflow-x:auto}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:13px;font-weight:600;background:#e8e8ed}
+.b-합격{background:#e3f0ff;color:var(--blue)}
+.b-등록{background:#e4f8ea;color:#1f8a3b}
+.b-불합격,.b-포기{background:#fde8e7;color:var(--r)}
+.b-상담{background:#fff3df;color:#b36b00}
+.note{font-size:13px;color:var(--sub);line-height:1.6}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d1d1f;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+.tabs{display:flex;gap:6px;background:#e8e8ed;border-radius:12px;padding:3px;margin-bottom:14px;overflow-x:auto}
+.tabs button{flex:1;border:0;background:none;padding:10px 12px;font-size:15px;border-radius:10px;font-weight:600;color:var(--ink);white-space:nowrap;cursor:pointer}
+.tabs button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.b-재학,.b-취업,.b-창업,.b-진학,.b-수혜,.b-신청{background:#e4f8ea;color:#1f8a3b}
+.b-휴학,.b-구직\ 중,.b-미확인{background:#fff3df;color:#b36b00}
+.b-제적,.b-자퇴,.b-미신청{background:#fde8e7;color:var(--r)}
+.new{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:6px;background:var(--r);color:#fff;font-size:11px;font-weight:700;vertical-align:2px}
+.demo{background:#fff3df;color:#8a5300;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:14px;line-height:1.5}
+.tpl textarea{min-height:170px;font-size:15px;line-height:1.6}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.6}
+.check input{width:20px;height:20px;margin-top:3px;flex:none}
+.consent{background:#f5f5f7;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.7;color:#3a3a3c}
+.done{text-align:center;padding:40px 10px}
+.done b{font-size:22px;display:block;margin-bottom:8px}

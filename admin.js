@@ -1,0 +1,217 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const IDLE_MS = 15 * 60 * 1000;
+const S = { pw: null, recs: [], tpls: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
+let idle;
+
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
+const formLink = k => new URL('form.html?s=' + k, location.href).href;
+async function copy(text, msg = '복사했습니다.') {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  toast(msg);
+}
+async function api(action, p = {}) {
+  const r = await SAStore.call(action, { ...p, pw: S.pw });
+  if (!r.ok) throw new Error(r.error || '처리하지 못했습니다.');
+  return r;
+}
+function lock(msg) { S.pw = null; S.recs = []; clearTimeout(idle); loginView(msg); }
+function poke() { clearTimeout(idle); if (S.pw) idle = setTimeout(() => lock('15분 동안 사용하지 않아 잠갔습니다.'), IDLE_MS); }
+['click', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, poke, { passive: true }));
+
+function loginView(msg = '') {
+  app.innerHTML = `<div class="lock"><h1>학생 관리</h1><p class="muted">${esc(SA.DEPT)}</p>
+    <div class="card">${SAStore.demo ? '<div class="demo">시험 모드입니다. 비밀번호는 senior1460 입니다. 실제 개인정보는 입력하지 마세요.</div>' : ''}
+      <label class="field"><span>관리자 비밀번호</span><input class="input" type="password" id="pw" autocomplete="current-password"></label>
+      <div class="err" id="err">${esc(msg)}</div><button class="btn block" id="go">열기</button></div></div>`;
+  const go = async () => {
+    $('#go').disabled = true; $('#err').textContent = '';
+    S.pw = $('#pw').value;
+    try { await api('login'); await load(); poke(); main(); }
+    catch (e) { S.pw = null; $('#err').textContent = e.message; $('#go').disabled = false; }
+  };
+  $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
+}
+async function load() { const r = await api('list'); S.recs = r.records || []; S.tpls = normTpl(r.templates); }
+function normTpl(t) {
+  if (t && t.items) return t;
+  const items = structuredClone(Array.isArray(t) ? t : SA.TEMPLATES).map(x => ({ folder: '기타', ...x }));
+  return { folders: [...new Set([...SA.FOLDERS, ...items.map(x => x.folder)])], items };
+}
+
+const sec = () => SA.SECTIONS[S.tab];
+const fieldOf = (s, k) => s.fields.find(f => f.k === k);
+function rows() {
+  const s = sec(), q = S.q.trim().toLowerCase();
+  return S.recs.filter(r => r.section === S.tab)
+    .filter(r => S.year === 'all' || String(r.data[s.yearKey]) === S.year)
+    .filter(r => S.status === 'all' || r.data[s.statusKey] === S.status)
+    .filter(r => !q || Object.values(r.data).some(v => String(v).toLowerCase().includes(q)))
+    .sort((a, b) => (b.data[s.yearKey] || 0) - (a.data[s.yearKey] || 0) || String(a.data.name).localeCompare(String(b.data.name), 'ko'));
+}
+const badge = (s, k, v) => k === s.statusKey || fieldOf(s, k)?.type === 'select' && ['status', 'kosaf', 'work'].includes(k) ? `<span class="badge b-${esc(v)}">${esc(v || '-')}</span>` : esc(v || '-');
+
+function header() {
+  const n = k => S.recs.filter(r => r.section === k && r.via === 'form' && !r.seen).length;
+  return `<header><div><b>학생 관리</b><div class="muted">${esc(SA.DEPT)}</div></div>
+    <div class="row"><button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
+    ${SAStore.demo ? '<div class="demo">시험 모드: 이 기기 브라우저에만 저장됩니다. 실제 개인정보는 구글 시트 연결 뒤에 입력하세요.</div>' : ''}
+    <div class="tabs">${Object.entries(SA.SECTIONS).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
+}
+function bindHeader() {
+  $('#lk').onclick = () => lock();
+  $('#rf').onclick = async () => { try { await load(); toast('새로 불러왔습니다.'); main(); } catch (e) { toast(e.message); } };
+  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { Object.assign(S, { tab: b.dataset.t, year: 'all', status: 'all', q: '' }); main(); });
+}
+
+function main() { S.tab === 'tpl' ? tplView() : listView(); }
+
+function listView() {
+  const s = sec(), rs = rows(), all = S.recs.filter(r => r.section === S.tab);
+  const ys = [...new Set(all.map(r => r.data[s.yearKey]).filter(Boolean))].sort((a, b) => b - a);
+  const st = fieldOf(s, s.statusKey).opts, cnt = v => rs.filter(r => r.data[s.statusKey] === v).length;
+  const top = st.filter(v => cnt(v)).slice(0, 3);
+  app.innerHTML = header() + `
+    <div class="stats"><div class="stat"><div class="k">${S.year === 'all' ? '전체' : S.year + '년'}</div><div class="v">${rs.length}<small>명</small></div></div>
+      ${[0, 1, 2].map(i => top[i] ? `<div class="stat"><div class="k">${esc(top[i])}</div><div class="v">${cnt(top[i])}<small>명</small></div></div>` : `<div class="stat"><div class="k">-</div><div class="v">-</div></div>`).join('')}</div>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px">
+        <select class="input" id="fy" style="width:auto"><option value="all">전체 ${fieldOf(s, s.yearKey).label}</option>${ys.map(y => `<option ${String(y) === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
+        <select class="input" id="fs" style="width:auto"><option value="all">전체 ${fieldOf(s, s.statusKey).label}</option>${st.map(v => `<option ${v === S.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+        <input class="input grow" id="q" placeholder="이름, 연락처, 메모 검색" value="${esc(S.q)}" style="min-width:150px">
+      </div>
+      <div class="row" style="margin-bottom:12px"><button class="btn" id="add">${s.title} 추가</button><button class="btn ghost" id="link">입력 링크 복사</button><button class="btn ghost" id="csv">엑셀(CSV)</button></div>
+      <div class="tw"><table><thead><tr>${s.list.map(k => `<th>${esc(fieldOf(s, k).label)}</th>`).join('')}</tr></thead>
+      <tbody>${rs.map(r => `<tr data-id="${r.id}">${s.list.map(k => `<td>${badge(s, k, r.data[k])}${k === 'name' && r.via === 'form' && !r.seen ? '<span class="new">새</span>' : ''}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${s.list.length}" class="muted" style="padding:28px">등록된 ${s.title}이 없습니다.</td></tr>`}</tbody></table></div>
+    </div>
+    <p class="note">입력 링크: ${esc(formLink(S.tab))}<br>링크를 받은 사람은 자기 정보만 입력할 수 있고, 목록은 관리자 비밀번호로만 볼 수 있습니다.</p>`;
+  bindHeader();
+  $('#fy').onchange = e => { S.year = e.target.value; listView(); };
+  $('#fs').onchange = e => { S.status = e.target.value; listView(); };
+  $('#q').oninput = e => { S.q = e.target.value; const p = e.target.selectionStart; listView(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); };
+  $('#add').onclick = () => detail();
+  $('#link').onclick = () => copy(formLink(S.tab), `${s.title} 입력 링크를 복사했습니다.`);
+  $('#csv').onclick = () => {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const out = [s.fields.map(f => q(f.label)).join(','), ...rs.map(r => s.fields.map(f => q(r.data[f.k])).join(','))];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
+    a.download = `${s.title}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+  app.querySelectorAll('tbody tr[data-id]').forEach(tr => tr.onclick = () => detail(S.recs.find(r => r.id === tr.dataset.id)));
+}
+
+function input(f, v) {
+  const val = esc(v ?? ''), id = 'f_' + f.k;
+  if (f.type === 'select') return `<select class="input" id="${id}"><option value="">선택</option>${f.opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (f.type === 'textarea') return `<textarea class="input" id="${id}">${val}</textarea>`;
+  return `<input class="input" id="${id}" type="${f.type || 'text'}" value="${val}">`;
+}
+const NEXT = { applicant: 'student', student: 'alumni' };
+
+function detail(rec) {
+  const s = sec(), d = rec ? rec.data : Object.fromEntries(s.fields.filter(f => f.def).map(f => [f.k, f.def]));
+  if (!rec && s.yearKey) d[s.yearKey] = S.year !== 'all' ? Number(S.year) : new Date().getFullYear();
+  const nx = NEXT[S.tab];
+  app.innerHTML = header() + `
+    <div class="card"><div class="row" style="margin-bottom:12px"><h2 style="margin:0" class="grow">${rec ? esc(d.name) : s.title + ' 추가'}</h2><button class="btn ghost sm" id="back">목록</button></div>
+      ${rec && rec.via === 'form' ? `<p class="note" style="margin-top:-4px">입력 링크로 제출됨 · 동의 ${esc(String(d.consentAt || '').slice(0, 10))}</p>` : ''}
+      <div class="form">${s.fields.map(f => `<label class="field ${f.full ? 'full' : ''}"><span>${esc(f.label)}${f.req ? ' <i>*</i>' : ''}${f.admin ? ' · 관리' : ''}</span>${input(f, d[f.k])}</label>`).join('')}</div>
+      <div class="err" id="err"></div>
+      <div class="row"><button class="btn" id="sv">저장</button>${rec && nx ? `<button class="btn ghost" id="mv">${SA.SECTIONS[nx].title}으로 이동</button>` : ''}${rec ? '<button class="btn red" id="del">삭제</button>' : ''}</div></div>
+    ${rec ? `<div class="card"><h2>안내 문구 보내기</h2><div class="row"><select class="input grow" id="tp">${S.tpls.folders.map(f => `<optgroup label="${esc(f)}">${S.tpls.items.filter(t => t.folder === f).map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn ghost" id="tc">이름 넣어 복사</button></div>
+      <p class="note">${d.phone ? '연락처 ' + esc(d.phone) + ' · ' : ''}복사한 뒤 문자나 카카오톡에 붙여 넣으세요.</p></div>` : ''}`;
+  bindHeader();
+  $('#back').onclick = listView;
+  const collect = () => { const o = { ...d }; for (const f of s.fields) { let v = $('#f_' + f.k).value.trim(); if (f.type === 'number' && v) v = Number(v); o[f.k] = v; } return o; };
+  $('#sv').onclick = async () => {
+    const o = collect(), miss = s.fields.filter(f => f.req && !o[f.k]).map(f => f.label);
+    if (miss.length) { $('#err').textContent = miss.join(', ') + ' 항목을 입력하세요.'; return; }
+    $('#sv').disabled = true;
+    try { await api('save', { record: { id: rec?.id || crypto.randomUUID(), section: S.tab, data: o, via: rec?.via || 'admin', seen: true } }); await load(); toast('저장했습니다.'); listView(); }
+    catch (e) { $('#err').textContent = e.message; $('#sv').disabled = false; }
+  };
+  if (rec && !rec.seen) api('save', { record: { ...rec, seen: true } }).then(() => { rec.seen = true; }).catch(() => {});
+  if (rec && nx) $('#mv').onclick = async () => {
+    const t = SA.SECTIONS[nx], o = collect(), nd = {};
+    t.fields.forEach(f => { if (o[f.k] !== undefined && f.k !== t.statusKey) nd[f.k] = o[f.k]; else if (f.def) nd[f.k] = f.def; });
+    if (nx === 'student') nd.entry = nd.entry || o.year || new Date().getFullYear();
+    if (nx === 'alumni') nd.grad = nd.grad || new Date().getFullYear();
+    try {
+      await api('save', { record: { id: crypto.randomUUID(), section: nx, data: nd, via: 'admin', seen: true, from: rec.id } });
+      await api('del', { id: rec.id }); await load();
+      Object.assign(S, { tab: nx, year: 'all', status: 'all', q: '' }); toast(`${t.title}으로 옮겼습니다. 빈 항목을 채워 주세요.`);
+      detail(S.recs.filter(r => r.section === nx).find(r => r.from === rec.id));
+    } catch (e) { $('#err').textContent = e.message; }
+  };
+  if (rec) {
+    let armed = false;
+    $('#del').onclick = async () => {
+      if (!armed) { armed = true; $('#del').textContent = '한 번 더 누르면 삭제'; setTimeout(() => { armed = false; const b = $('#del'); if (b) b.textContent = '삭제'; }, 3000); return; }
+      try { await api('del', { id: rec.id }); await load(); toast('삭제했습니다.'); listView(); } catch (e) { $('#err').textContent = e.message; }
+    };
+    $('#tc').onclick = () => { const t = S.tpls.items.find(x => x.id === $('#tp').value); if (!t) return; copy(fill(t.body, d, S.tab), '문구를 복사했습니다.'); };
+  }
+}
+const fill = (body, d, k) => body.replaceAll('{이름}', d.name || '').replaceAll('{링크}', formLink(k));
+
+function tplView() {
+  const T = S.tpls, cur = S.folder, list = T.items.filter(t => cur === 'all' || t.folder === cur);
+  const cnt = f => T.items.filter(t => t.folder === f).length;
+  app.innerHTML = header() + `
+    <div class="card"><div class="row">
+      <div class="tabs grow" style="margin:0"><button data-f="all" class="${cur === 'all' ? 'on' : ''}">전체 ${T.items.length}</button>${T.folders.map(f => `<button data-f="${esc(f)}" class="${cur === f ? 'on' : ''}">${esc(f)} ${cnt(f)}</button>`).join('')}</div>
+      <button class="btn ghost sm" id="nf">+ 폴더</button></div>
+      ${cur !== 'all' ? `<div class="row" style="margin-top:10px"><button class="btn ghost sm" id="rn">폴더 이름 바꾸기</button><button class="btn red sm" id="df">폴더 삭제</button></div>` : ''}
+    </div>
+    <div class="row" style="margin-bottom:12px"><button class="btn" id="ad">+ 문구 추가</button><span class="grow"></span><span class="note">{이름}은 받는 사람 이름, {링크}는 입력 링크로 바뀝니다.</span></div>
+    ${list.map(t => S.open === t.id ? `<div class="card tpl">
+        <div class="form"><label class="field"><span>제목</span><input class="input" id="e_title" value="${esc(t.title)}"></label>
+        <label class="field"><span>폴더</span><select class="input" id="e_folder">${T.folders.map(f => `<option ${f === t.folder ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
+        <label class="field full"><span>내용</span><textarea class="input" id="e_body">${esc(t.body)}</textarea></label></div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="es">저장</button><button class="btn ghost" id="ec">복사</button><button class="btn ghost" id="ex">닫기</button><span class="grow"></span><button class="btn red sm" id="ed">삭제</button></div></div>`
+      : `<div class="card" data-open="${t.id}" style="cursor:pointer;padding:16px 20px"><div class="row"><span class="badge">${esc(t.folder)}</span><b class="grow">${esc(t.title)}</b><button class="btn ghost sm" data-copy="${t.id}">복사</button></div>
+        <div class="note" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.body.split('\n').filter(Boolean).slice(1, 2).join(' ') || t.body)}</div></div>`).join('')
+      || `<div class="card muted" style="text-align:center;padding:30px">이 폴더에 저장된 문구가 없습니다. [+ 문구 추가]를 눌러 넣어 두세요.</div>`}`;
+  bindHeader();
+  const persist = async msg => { try { await api('templates', { templates: S.tpls }); toast(msg); } catch (e) { toast(e.message); } };
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.folder = b.dataset.f; S.open = null; tplView(); });
+  app.querySelectorAll('[data-open]').forEach(c => c.onclick = () => { S.open = c.dataset.open; tplView(); });
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = e => { e.stopPropagation(); copy(T.items.find(t => t.id === b.dataset.copy).body.replaceAll('{링크}', formLink('student'))); });
+  $('#nf').onclick = async () => {
+    const n = (prompt('새 폴더 이름') || '').trim(); if (!n) return;
+    if (T.folders.includes(n)) { toast('같은 이름의 폴더가 있습니다.'); return; }
+    T.folders.push(n); S.folder = n; tplView(); await persist('폴더를 만들었습니다.');
+  };
+  if (cur !== 'all') {
+    $('#rn').onclick = async () => {
+      const n = (prompt('폴더 새 이름', cur) || '').trim(); if (!n || n === cur) return;
+      if (T.folders.includes(n)) { toast('같은 이름의 폴더가 있습니다.'); return; }
+      T.folders[T.folders.indexOf(cur)] = n; T.items.forEach(t => { if (t.folder === cur) t.folder = n; }); S.folder = n; tplView(); await persist('폴더 이름을 바꿨습니다.');
+    };
+    $('#df').onclick = async () => {
+      if (cnt(cur)) { toast('폴더 안의 문구를 먼저 옮기거나 지워 주세요.'); return; }
+      T.folders = T.folders.filter(f => f !== cur); S.folder = 'all'; tplView(); await persist('폴더를 지웠습니다.');
+    };
+  }
+  $('#ad').onclick = () => {
+    const f = cur !== 'all' ? cur : (T.folders[0] || '기타'); if (!T.folders.includes(f)) T.folders.push(f);
+    const t = { id: 't' + Date.now(), folder: f, title: '새 문구', body: '[광주보건대 시니어운동처방학과] {이름}님, ' };
+    T.items.unshift(t); S.open = t.id; tplView(); $('#e_title').select();
+  };
+  const t = T.items.find(x => x.id === S.open);
+  if (t && $('#es')) {
+    $('#es').onclick = async () => { Object.assign(t, { title: $('#e_title').value.trim() || '제목 없음', folder: $('#e_folder').value, body: $('#e_body').value }); S.open = null; tplView(); await persist('문구를 저장했습니다.'); };
+    $('#ec').onclick = () => copy($('#e_body').value.replaceAll('{링크}', formLink('student')));
+    $('#ex').onclick = () => { S.open = null; tplView(); };
+    let armed = false;
+    $('#ed').onclick = async () => {
+      if (!armed) { armed = true; $('#ed').textContent = '한 번 더 누르면 삭제'; return; }
+      T.items = T.items.filter(x => x.id !== t.id); S.open = null; tplView(); await persist('문구를 지웠습니다.');
+    };
+  }
+}
+
+loginView();
