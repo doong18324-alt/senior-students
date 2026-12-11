@@ -14,6 +14,8 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('학생관리').addItem('관리자 비밀번호 설정', 'setPassword').addToUi();
 }
 
+function init() { sheet('records'); sheet('settings'); }
+
 function setPassword() {
   const ui = SpreadsheetApp.getUi();
   const r = ui.prompt('관리자 비밀번호', '10자 이상, 영문·숫자·기호를 섞어 정하세요.', ui.ButtonSet.OK_CANCEL);

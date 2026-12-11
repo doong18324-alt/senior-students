@@ -1,7 +1,7 @@
 // 시니어운동처방학과 학생 관리: 섹션별 항목과 안내 문구 기본값
 // API_URL: Apps Script 웹 앱 주소. 비워 두면 이 기기 안에서만 도는 시험 모드입니다.
 window.SA = {
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycbxJCujkjh1_zor7UQtpdrp6Hj4t98IZiTgtLiYXswLVCb-LIIy3gbVr6_BSQXIb0CSL7Q/exec',
   DEPT: '광주보건대학교 시니어운동처방학과',
   SECTIONS: {
     applicant: {
