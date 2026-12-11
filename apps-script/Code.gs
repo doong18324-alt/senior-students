@@ -64,6 +64,7 @@ function doPost(e) {
     if (p.action === 'login') return out({ ok: true });
     if (p.action === 'list') return out({ ok: true, records: readAll(), templates: getSetting('templates') });
     if (p.action === 'save') return out(withLock(() => saveRec(p.record)));
+    if (p.action === 'bulk') return out(withLock(() => bulkSave(p.records || [])));
     if (p.action === 'del') return out(withLock(() => delRec(p.id)));
     if (p.action === 'templates') return out(withLock(() => { setSetting('templates', p.templates); return { ok: true }; }));
     return out({ ok: false, error: '알 수 없는 요청' });
@@ -96,6 +97,21 @@ function saveRec(r) {
     sh.appendRow(row(r));
   }
   return { ok: true };
+}
+
+function bulkSave(list) {
+  const sh = sheet('records'), n = sh.getLastRow();
+  const ids = n < 2 ? [] : sh.getRange(2, 1, n - 1, 1).getValues().map(x => x[0]);
+  const created = n < 2 ? [] : sh.getRange(2, COLS.indexOf('created') + 1, n - 1, 1).getValues().map(x => x[0]);
+  const add = [];
+  list.forEach(r => {
+    if (!r || !r.id || SECTIONS.indexOf(r.section) < 0) return;
+    const i = ids.indexOf(r.id);
+    if (i >= 0) { r.created = created[i]; sh.getRange(i + 2, 1, 1, COLS.length).setValues([row(r)]); }
+    else add.push(row(r));
+  });
+  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, COLS.length).setValues(add);
+  return { ok: true, n: list.length };
 }
 
 function delRec(id) {

@@ -17,6 +17,7 @@ window.SAStore = (() => {
       else d.records[i] = { ...d.records[i], ...r, updated: now() };
       demoPut(d); return { ok: true };
     }
+    if (action === 'bulk') { for (const r of p.records) { const i = d.records.findIndex(x => x.id === r.id); if (i < 0) d.records.push({ ...r, created: now(), updated: now() }); else d.records[i] = { ...d.records[i], ...r, updated: now() }; } demoPut(d); return { ok: true, n: p.records.length }; }
     if (action === 'del') { d.records = d.records.filter(x => x.id !== p.id); demoPut(d); return { ok: true }; }
     if (action === 'templates') { d.templates = p.templates; demoPut(d); return { ok: true }; }
     return { ok: false, error: 'unknown' };

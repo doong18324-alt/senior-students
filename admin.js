@@ -83,7 +83,7 @@ function listView() {
         <select class="input" id="fs" style="width:auto"><option value="all">전체 ${fieldOf(s, s.statusKey).label}</option>${st.map(v => `<option ${v === S.status ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
         <input class="input grow" id="q" placeholder="이름, 연락처, 메모 검색" value="${esc(S.q)}" style="min-width:150px">
       </div>
-      <div class="row" style="margin-bottom:12px"><button class="btn" id="add">${s.title} 추가</button><button class="btn ghost" id="link">입력 링크 복사</button><button class="btn ghost" id="csv">엑셀(CSV)</button></div>
+      <div class="row" style="margin-bottom:12px"><button class="btn" id="add">${s.title} 추가</button><button class="btn ghost" id="link">입력 링크 복사</button><button class="btn ghost" id="csv">엑셀(CSV)</button><button class="btn ghost" id="imp">엑셀 불러오기</button><button class="btn ghost" id="tplx">입력 양식 받기</button><input type="file" id="impf" accept=".xlsx,.xls,.csv" hidden></div>
       <div class="tw"><table><thead><tr>${s.list.map(k => `<th>${esc(fieldOf(s, k).label)}</th>`).join('')}</tr></thead>
       <tbody>${rs.map(r => `<tr data-id="${r.id}">${s.list.map(k => `<td>${badge(s, k, r.data[k])}${k === 'name' && r.via === 'form' && !r.seen ? '<span class="new">새</span>' : ''}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${s.list.length}" class="muted" style="padding:28px">등록된 ${s.title}이 없습니다.</td></tr>`}</tbody></table></div>
     </div>
@@ -100,12 +100,91 @@ function listView() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv' }));
     a.download = `${s.title}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
   };
+  $('#imp').onclick = () => $('#impf').click();
+  $('#impf').onchange = e => readSheet(e.target.files[0]);
+  $('#tplx').onclick = () => {
+    const ws = XLSX.utils.aoa_to_sheet([s.fields.map(f => f.label)]);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, s.title);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = `${s.title}_입력양식.xlsx`; a.click();
+  };
   app.querySelectorAll('tbody tr[data-id]').forEach(tr => tr.onclick = () => detail(S.recs.find(r => r.id === tr.dataset.id)));
+}
+
+// 엑셀 불러오기: 첫 행의 제목을 항목 이름과 맞춰 넣는다
+const ALIAS = { 이름: 'name', 성명: 'name', 학생명: 'name', 전화번호: 'phone', 휴대폰: 'phone', 핸드폰: 'phone', 휴대전화: 'phone', 연락처: 'phone', 생일: 'birth', 생년월일: 'birth', 메일: 'email', 이메일: 'email', 전형: 'track', 희망전형: 'track', 구분: 'round', 모집구분: 'round', 차수: 'round', 비고: 'memo', 메모: 'memo', 관리메모: 'memo', 상태: '@status', 연도: '@year', 년도: '@year' };
+const norm = t => String(t ?? '').replace(/[\s·.*()\-_/]/g, '').toLowerCase();
+function cellVal(f, v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (v instanceof Date) { const d = new Date(v.getTime() - v.getTimezoneOffset() * 60000); return d.toISOString().slice(0, 10); }
+  let s = String(v).trim();
+  if (f.type === 'number') { const n = parseInt(s.replace(/[^0-9]/g, ''), 10); return Number.isFinite(n) ? n : ''; }
+  if (f.type === 'date') {
+    const m = s.match(/^(\d{2,4})[.\-/년\s]*(\d{1,2})[.\-/월\s]*(\d{1,2})/);
+    if (m) { let y = m[1]; if (y.length === 2) y = (Number(y) > 30 ? '19' : '20') + y; return `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; }
+    if (/^\d{6}$/.test(s)) { const y = Number(s.slice(0, 2)) > 30 ? '19' : '20'; return `${y}${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4, 6)}`; }
+    return s;
+  }
+  if (f.type === 'tel') { const d = s.replace(/[^0-9]/g, ''); if (/^0?10\d{8}$/.test(d)) { const x = d.startsWith('0') ? d : '0' + d; return `${x.slice(0, 3)}-${x.slice(3, 7)}-${x.slice(7)}`; } return s; }
+  if (f.k === 'round') { const t = s.replace(/\s/g, ''); return { 수시1: '수시1차', 수시1차: '수시1차', 수시2: '수시2차', 수시2차: '수시2차', 정시: '정시', 추가: '추가모집', 추가모집: '추가모집' }[t] || s; }
+  return s;
+}
+async function readSheet(file) {
+  if (!file) return;
+  const s = sec();
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    const hi = rows.findIndex(r => r.filter(x => String(x).trim()).length >= 2);
+    if (hi < 0) throw new Error('제목 행을 찾지 못했습니다.');
+    const head = rows[hi], map = [], unknown = [];
+    head.forEach((h, i) => {
+      const n = norm(h); if (!n) return;
+      let f = s.fields.find(x => norm(x.label) === n || x.k === n);
+      if (!f && ALIAS[n]) { const k = ALIAS[n] === '@status' ? s.statusKey : ALIAS[n] === '@year' ? s.yearKey : ALIAS[n]; f = s.fields.find(x => x.k === k); }
+      if (f && !map.some(m => m.f === f)) map.push({ i, f }); else unknown.push(String(h).trim());
+    });
+    const items = [], skipped = [];
+    rows.slice(hi + 1).forEach((r, ri) => {
+      if (!r.some(x => String(x).trim())) return;
+      const d = {}; map.forEach(({ i, f }) => { const v = cellVal(f, r[i]); if (v !== '') d[f.k] = v; });
+      s.fields.forEach(f => { if (f.def && !d[f.k]) d[f.k] = f.def; });
+      if (s.yearKey && !d[s.yearKey] && S.year !== 'all') d[s.yearKey] = Number(S.year);
+      const miss = s.fields.filter(f => f.req && !d[f.k]).map(f => f.label);
+      if (miss.length) { skipped.push(`${hi + ri + 2}행(${miss.join(', ')} 없음)`); return; }
+      const hit = x => (d.sid && x.data.sid && String(x.data.sid) === String(d.sid)) || (x.data.name === d.name && x.data.phone && x.data.phone === d.phone);
+      const dup = items.find(hit);
+      if (dup) { Object.assign(dup.data, d); return; }
+      const same = S.recs.find(x => x.section === S.tab && hit(x));
+      items.push(same ? { id: same.id, section: S.tab, data: { ...same.data, ...d }, via: same.via, seen: true, upd: true } : { id: crypto.randomUUID(), section: S.tab, data: d, via: 'import', seen: true });
+    });
+    importView(file.name, map, unknown, items, skipped);
+  } catch (e) { toast('읽지 못했습니다: ' + e.message); }
+}
+function importView(name, map, unknown, items, skipped) {
+  const s = sec(), add = items.filter(x => !x.upd).length, upd = items.length - add, cols = map.map(m => m.f);
+  app.innerHTML = header() + `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0" class="grow">${s.title} 엑셀 불러오기</h2><button class="btn ghost sm" id="back">취소</button></div>
+    <p class="note">파일: ${esc(name)}<br>맞춘 열: ${cols.map(f => esc(f.label)).join(', ') || '없음'}${unknown.length ? `<br>무시한 열: ${unknown.map(esc).join(', ')}` : ''}</p>
+    <div class="stats"><div class="stat"><div class="k">새로 추가</div><div class="v">${add}<small>명</small></div></div><div class="stat"><div class="k">기존 정보 갱신</div><div class="v">${upd}<small>명</small></div></div><div class="stat"><div class="k">제외</div><div class="v">${skipped.length}<small>행</small></div></div><div class="stat"><div class="k">합계</div><div class="v">${items.length}<small>명</small></div></div></div>
+    ${skipped.length ? `<p class="note" style="color:var(--r)">필수 항목이 비어 제외: ${skipped.slice(0, 20).map(esc).join(', ')}${skipped.length > 20 ? ` 외 ${skipped.length - 20}행` : ''}</p>` : ''}
+    <div class="tw" style="max-height:50vh;overflow:auto"><table><thead><tr><th></th>${cols.map(f => `<th>${esc(f.label)}</th>`).join('')}</tr></thead>
+    <tbody>${items.slice(0, 200).map(x => `<tr><td>${x.upd ? '<span class="badge">갱신</span>' : '<span class="badge b-합격">추가</span>'}</td>${cols.map(f => `<td>${esc(x.data[f.k] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${items.length > 200 ? `<p class="note">미리보기는 200명까지만 보입니다.</p>` : ''}
+    <div class="err" id="err"></div><div class="row"><button class="btn" id="go" ${items.length ? '' : 'disabled'}>${items.length}명 저장</button></div>
+    <p class="note">같은 학번, 또는 같은 이름과 연락처가 이미 있으면 새로 만들지 않고 그 사람 정보를 갱신합니다.</p></div>`;
+  bindHeader();
+  $('#back').onclick = listView;
+  $('#go').onclick = async () => {
+    const b = $('#go'); b.disabled = true;
+    try {
+      for (let i = 0; i < items.length; i += 200) { b.textContent = `저장 중 ${Math.min(i + 200, items.length)}/${items.length}`; await api('bulk', { records: items.slice(i, i + 200).map(({ upd, ...r }) => r) }); }
+      await load(); toast(`${items.length}명을 저장했습니다.`); listView();
+    } catch (e) { $('#err').textContent = e.message; b.disabled = false; b.textContent = '다시 저장'; }
+  };
 }
 
 function input(f, v) {
   const val = esc(v ?? ''), id = 'f_' + f.k;
-  if (f.type === 'select') return `<select class="input" id="${id}"><option value="">선택</option>${f.opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  if (f.type === 'select') { const opts = v && !f.opts.includes(v) ? [...f.opts, v] : f.opts; return `<select class="input" id="${id}"><option value="">선택</option>${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; }
   if (f.type === 'textarea') return `<textarea class="input" id="${id}">${val}</textarea>`;
   return `<input class="input" id="${id}" type="${f.type || 'text'}" value="${val}">`;
 }
