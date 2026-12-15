@@ -49,7 +49,7 @@ tbody tr:hover{background:#f9f9fb}
 .tabs{display:flex;gap:6px;background:#e8e8ed;border-radius:12px;padding:3px;margin-bottom:14px;overflow-x:auto}
 .tabs button{flex:1;border:0;background:none;padding:10px 12px;font-size:15px;border-radius:10px;font-weight:600;color:var(--ink);white-space:nowrap;cursor:pointer}
 .tabs button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.b-재학,.b-취업,.b-창업,.b-진학,.b-수혜,.b-신청{background:#e4f8ea;color:#1f8a3b}
+.b-재학,.b-취업,.b-창업,.b-진학,.b-프리랜서,.b-임시·계약직,.b-수혜,.b-신청{background:#e4f8ea;color:#1f8a3b}
 .b-휴학,.b-구직\ 중,.b-미확인{background:#fff3df;color:#b36b00}
 .b-제적,.b-자퇴,.b-미신청{background:#fde8e7;color:var(--r)}
 .new{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:6px;background:var(--r);color:#fff;font-size:11px;font-weight:700;vertical-align:2px}

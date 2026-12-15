@@ -75,7 +75,7 @@ function main() { S.tab === 'tpl' ? tplView() : listView(); }
 function listView() {
   const s = sec(), rs = rows(), all = S.recs.filter(r => r.section === S.tab);
   const ys = [...new Set(all.map(r => r.data[s.yearKey]).filter(Boolean))].sort((a, b) => b - a);
-  const st = fieldOf(s, s.statusKey).opts, cnt = v => rs.filter(r => r.data[s.statusKey] === v).length;
+  const so = fieldOf(s, s.statusKey).opts, st = [...so, ...new Set(all.map(r => r.data[s.statusKey]).filter(v => v && !so.includes(v)))], cnt = v => rs.filter(r => r.data[s.statusKey] === v).length;
   const top = st.filter(v => cnt(v)).slice(0, 3);
   app.innerHTML = header() + `
     <div class="stats"><div class="stat"><div class="k">${S.year === 'all' ? '전체' : S.year + '년'}</div><div class="v">${rs.length}<small>명</small></div></div>
@@ -108,6 +108,8 @@ function listView() {
   $('#tplx').onclick = () => {
     const ws = XLSX.utils.aoa_to_sheet([s.fields.map(f => f.label)]);
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, s.title);
+    const guide = [['항목', '선택지'], ...s.fields.filter(f => f.type === 'select').map(f => [f.label, f.opts.join(', ')]), [], ['안내', '선택지와 다른 표현(예: 계약직, 미취업, 대학원)도 불러올 때 같은 선택지로 맞춰 넣습니다. 맞는 선택지가 없으면 적은 그대로 저장합니다.']];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(guide), '선택지 안내');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = `${s.title}_입력양식.xlsx`; a.click();
   };
   app.querySelectorAll('tbody tr[data-id]').forEach(tr => tr.onclick = () => detail(S.recs.find(r => r.id === tr.dataset.id)));
@@ -115,6 +117,18 @@ function listView() {
 
 // 엑셀 불러오기: 첫 행의 제목을 항목 이름과 맞춰 넣는다
 const ALIAS = { 이름: 'name', 성명: 'name', 학생명: 'name', 전화번호: 'phone', 휴대폰: 'phone', 핸드폰: 'phone', 휴대전화: 'phone', 연락처: 'phone', 생일: 'birth', 생년월일: 'birth', 메일: 'email', 이메일: 'email', 전형: 'track', 희망전형: 'track', 구분: 'round', 모집구분: 'round', 차수: 'round', 비고: 'memo', 메모: 'memo', 관리메모: 'memo', 상태: '@status', 연도: '@year', 년도: '@year' };
+// 졸업생 현재 상태: 엑셀에 다른 표현으로 적어도 같은 선택지로 맞춘다. 맞는 것이 없으면 적힌 그대로 저장한다
+const WORK = [
+  [/희망(하지)?않|희망안|희망없|비희망|미희망|구직(하지)?않|구직의사없|가사|육아|출산|비경제/, '취업 희망 없음'],
+  [/군입대|입대|군복무|병역|군인|전역예정/, '군 복무'],
+  [/프리랜서|개인레슨|1인강사/, '프리랜서'],
+  [/계약|임시|비정규|아르바이트|알바|파트타임|시간제|단기|인턴|일용|촉탁|기간제/, '임시·계약직'],
+  [/창업|개업|자영업|사업자/, '창업'],
+  [/진학|대학원|편입|학사학위|전공심화|유학/, '진학'],
+  [/미취업|구직|취준|취업준비|실업|무직/, '구직 중'],
+  [/취업|재직|정규|근무|직장|입사|취직/, '취업'],
+  [/기타|모름|미확인|연락두절|확인불가/, '기타'],
+];
 const norm = t => String(t ?? '').replace(/[\s·.*()\-_/]/g, '').toLowerCase();
 function cellVal(f, v) {
   if (v === null || v === undefined || v === '') return '';
@@ -128,7 +142,9 @@ function cellVal(f, v) {
     return s;
   }
   if (f.type === 'tel') { const d = s.replace(/[^0-9]/g, ''); if (/^0?10\d{8}$/.test(d)) { const x = d.startsWith('0') ? d : '0' + d; return `${x.slice(0, 3)}-${x.slice(3, 7)}-${x.slice(7)}`; } return s; }
+  if (f.k === 'work') { const t = s.replace(/[\s·.()\-_/,]/g, ''); const hit = WORK.find(([re]) => re.test(t)); return hit ? hit[1] : s; }
   if (f.k === 'round') { const t = s.replace(/\s/g, ''); return { 수시1: '수시1차', 수시1차: '수시1차', 수시2: '수시2차', 수시2차: '수시2차', 정시: '정시', 추가: '추가모집', 추가모집: '추가모집' }[t] || s; }
+  if (f.type === 'select') { const t = norm(s), o = f.opts.find(x => norm(x) === t); return o || s; }
   return s;
 }
 async function readSheet(file) {
@@ -187,7 +203,7 @@ function importView(name, map, unknown, items, skipped) {
 
 function input(f, v) {
   const val = esc(v ?? ''), id = 'f_' + f.k;
-  if (f.type === 'select') { const opts = v && !f.opts.includes(v) ? [...f.opts, v] : f.opts; return `<select class="input" id="${id}"><option value="">선택</option>${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; }
+  if (f.type === 'select') { const opts = v && !f.opts.includes(v) ? [...f.opts, v] : f.opts; return `<select class="input" id="${id}" onchange="this.nextElementSibling.hidden=this.value!=='__own';if(!this.nextElementSibling.hidden)this.nextElementSibling.focus()"><option value="">선택</option>${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__own">직접 입력</option></select><input class="input" id="${id}_own" placeholder="${esc(f.label)} 직접 입력" style="margin-top:6px" hidden>`; }
   if (f.type === 'textarea') return `<textarea class="input" id="${id}">${val}</textarea>`;
   return `<input class="input" id="${id}" type="${f.type || 'text'}" value="${val}">`;
 }
@@ -210,7 +226,7 @@ function detail(rec, preset) {
       <p class="note">${d.phone ? '연락처 ' + esc(d.phone) + ' · ' : ''}복사한 뒤 문자나 카카오톡에 붙여 넣으세요.</p></div>` : ''}`;
   bindHeader();
   $('#back').onclick = listView;
-  const collect = () => { const o = { ...d }; for (const f of s.fields) { let v = $('#f_' + f.k).value.trim(); if (f.type === 'number' && v) v = Number(v); o[f.k] = v; } return o; };
+  const collect = () => { const o = { ...d }; for (const f of s.fields) { let v = $('#f_' + f.k).value.trim(); if (v === '__own') v = $('#f_' + f.k + '_own').value.trim(); if (f.type === 'number' && v) v = Number(v); o[f.k] = v; } return o; };
   $('#sv').onclick = async () => {
     const o = collect(), miss = s.fields.filter(f => f.req && !o[f.k]).map(f => f.label);
     if (miss.length) { $('#err').textContent = miss.join(', ') + ' 항목을 입력하세요.'; return; }

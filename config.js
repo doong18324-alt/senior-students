@@ -51,7 +51,7 @@ window.SA = {
         { k: 'name', label: '성명', req: true },
         { k: 'phone', label: '연락처', type: 'tel', req: true },
         { k: 'email', label: '이메일', type: 'email' },
-        { k: 'work', label: '현재 상태', type: 'select', opts: ['취업', '창업', '진학', '구직 중', '기타'], req: true },
+        { k: 'work', label: '현재 상태', type: 'select', opts: ['취업', '임시·계약직', '창업', '프리랜서', '진학', '군 복무', '구직 중', '취업 희망 없음', '기타'], req: true },
         { k: 'org', label: '근무처·진학처' },
         { k: 'role', label: '직무' },
         { k: 'cert', label: '취득 자격증', full: true },
