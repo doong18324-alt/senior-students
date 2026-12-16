@@ -62,7 +62,7 @@ function header() {
   return `<header><div><b>학생 관리</b><div class="muted">${esc(SA.DEPT)}</div></div>
     <div class="row">${S.role === 'staff' ? '<span class="badge" style="align-self:center">조교</span>' : ''}${SA.SHEET_URL && S.role !== 'staff' ? `<a class="btn ghost sm" href="${SA.SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">시트 열기</a>` : ''}<button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
     ${SAStore.demo ? '<div class="demo">시험 모드: 이 기기 브라우저에만 저장됩니다. 실제 개인정보는 구글 시트 연결 뒤에 입력하세요.</div>' : ''}
-    <div class="tabs"><button data-t="work" class="${S.tab === 'work' ? 'on' : ''}">업무${openWork().length ? `<span class="new">${openWork().length}</span>` : ''}</button>${Object.entries(SA.SECTIONS).filter(([, s]) => !(s.adminOnly && S.role === 'staff')).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
+    <div class="tabs"><button data-t="work" class="${S.tab === 'work' ? 'on' : ''}">업무${openWork().length ? `<span class="new">${openWork().length}</span>` : ''}</button>${Object.entries(SA.SECTIONS).filter(([, s]) => !(s.adminOnly && S.role === 'staff')).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button><button data-t="phone" class="${S.tab === 'phone' ? 'on' : ''}">전화번호</button></div>`;
 }
 function bindHeader() {
   $('#lk').onclick = () => lock();
@@ -70,7 +70,33 @@ function bindHeader() {
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { Object.assign(S, { tab: b.dataset.t, year: 'all', status: 'all', q: '' }); main(); });
 }
 
-function main() { clearInterval(wTimer); S.tab === 'tpl' ? tplView() : S.tab === 'work' ? workView() : listView(); }
+function main() { clearInterval(wTimer); S.tab === 'tpl' ? tplView() : S.tab === 'work' ? workView() : S.tab === 'phone' ? phoneView() : listView(); }
+
+// 부서별 전화번호: phonebook.js 데이터를 검색. 띄어쓰기는 무시하고, 소속 이름에 걸리면 그 소속 전체가 나온다
+let pq = '', pcat = '전체';
+function phoneView() {
+  const PB = window.PHONEBOOK || [], cats = ['전체', '주요', '부서', '학과', '기타', '팩스'];
+  app.innerHTML = header() + `<div class="card">
+      <input class="input" id="pq" type="search" placeholder="부서·학과·직책·이름·내선 검색 (예: 산학, 입학처장, 김현중, 598)" value="${esc(pq)}" autocomplete="off">
+      <div class="row" style="margin-top:10px">${cats.map(c => `<button class="btn sm ${pcat === c ? '' : 'ghost'}" data-pc="${c}">${c}</button>`).join('')}</div></div>
+    <div id="pres"></div>
+    <p class="note">내선 번호입니다. 대표전화 (062)958-7500. 부서별 전화번호 PDF(2026년 12월에 받은 판)를 옮긴 것이라 인사이동이 있으면 고쳐야 합니다.</p>`;
+  bindHeader();
+  const norm = t => String(t).replace(/\s+/g, '').toLowerCase();
+  const draw = () => {
+    const toks = pq.trim().split(/\s+/).filter(Boolean).map(norm);
+    const hit = PB.filter(([c, sec, t, n, k]) => (pcat === '전체' || c === pcat) && toks.every(q => norm(`${sec}|${t}|${n}|${k}`).includes(q)));
+    const groups = {}; hit.forEach(r => (groups[r[1]] = groups[r[1]] || []).push(r));
+    const re = toks.length ? new RegExp(`(${pq.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi') : null;
+    const hl = v => re ? String(v).split(re).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(v);
+    $('#pres').classList.toggle('multi', Object.keys(groups).length > 1);
+    $('#pres').innerHTML = `<div class="note" style="margin:0 0 8px 4px">${hit.length}건${pq.trim() ? ` · "${esc(pq.trim())}"` : ''}</div>` + (Object.entries(groups).map(([sec, list]) => `<div class="card pcard"><div class="row" style="margin-bottom:6px"><b class="grow">${hl(sec)}</b><span class="badge">${list[0][0]}</span></div>
+      <table class="ptab"><tbody>${list.map(([c, , t, n, k]) => `<tr style="cursor:default"><td>${hl(t)}</td><td>${hl(n)}</td><td class="pk">${/^\(/.test(k) ? `<a href="tel:${k.replace(/[^0-9]/g, '')}">${esc(k)}</a>` : hl(k)}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="card muted" style="text-align:center;padding:24px">찾는 번호가 없습니다. 띄어쓰기 없이 일부만 넣어 보세요.</div>');
+  };
+  draw();
+  $('#pq').oninput = e => { pq = e.target.value; draw(); };
+  app.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { pcat = b.dataset.pc; phoneView(); $('#pq').focus(); });
+}
 
 function listView() {
   const s = sec(), rs = rows(), all = S.recs.filter(r => r.section === S.tab);
