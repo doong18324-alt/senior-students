@@ -60,3 +60,8 @@ tbody tr:hover{background:#f9f9fb}
 .consent{background:#f5f5f7;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.7;color:#3a3a3c}
 .done{text-align:center;padding:40px 10px}
 .done b{font-size:22px;display:block;margin-bottom:8px}
+.witem{display:flex;gap:12px;align-items:flex-start;padding:12px 4px;border-bottom:1px solid var(--line)}
+.witem:last-child{border-bottom:0}
+.wchk input{width:22px;height:22px;margin-top:2px;cursor:pointer;accent-color:var(--g)}
+.wt{font-size:16px;font-weight:600;line-height:1.4}
+.wdone .wt{text-decoration:line-through;color:var(--sub)}

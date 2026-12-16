@@ -81,7 +81,9 @@ function doPost(e) {
       const touches = [].concat(p.record || [], p.records || []).some(r => r && ADMIN_ONLY.indexOf(r.section) >= 0);
       if (touches) return out({ ok: false, error: '상담 기록은 관리자만 다룰 수 있습니다.' });
     }
-    if (p.action === 'list') return out({ ok: true, records: readAll().filter(r => role === 'admin' || ADMIN_ONLY.indexOf(r.section) < 0), templates: getSetting('templates') });
+    if (p.action === 'list') return out({ ok: true, records: readAll().filter(r => role === 'admin' || ADMIN_ONLY.indexOf(r.section) < 0), templates: getSetting('templates'), work: getSetting('worklist') || [] });
+    if (p.action === 'worklist') return out({ ok: true, work: getSetting('worklist') || [] });
+    if (p.action === 'work') return out(withLock(() => workOp(p.op, p.item || {}, role)));
     if (p.action === 'save') return out(withLock(() => saveRec(p.record)));
     if (p.action === 'bulk') return out(withLock(() => bulkSave(p.records || [])));
     if (p.action === 'move') return out(withLock(() => { const r = saveRec(p.record); if (!r.ok) return r; return delRec(p.oldId); }));
@@ -92,6 +94,30 @@ function doPost(e) {
   } catch (err) {
     return out({ ok: false, error: String(err.message || err) });
   }
+}
+
+// 조교 업무 목록: 항목 하나씩 서버에서 고쳐 넣어, 두 사람이 동시에 고쳐도 서로 덮어쓰지 않는다
+function workOp(op, it, role) {
+  const list = getSetting('worklist') || [];
+  const i = list.findIndex(x => x.id === it.id);
+  const clean = o => ({ title: String(o.title || '').slice(0, 200), due: String(o.due || '').slice(0, 10), memo: String(o.memo || '').slice(0, 1000) });
+  if (op === 'add') {
+    if (!clean(it).title.trim()) return { ok: false, error: '업무 내용을 적어 주세요.' };
+    list.push(Object.assign({ id: Utilities.getUuid(), done: false, doneAt: 0, doneBy: '', created: Date.now(), by: role }, clean(it)));
+  } else if (i < 0) {
+    return { ok: false, error: '없는 업무입니다. 새로고침해 주세요.' };
+  } else if (op === 'edit') {
+    Object.assign(list[i], clean(it));
+  } else if (op === 'done') {
+    list[i].done = !!it.done; list[i].doneAt = it.done ? Date.now() : 0; list[i].doneBy = it.done ? role : '';
+  } else if (op === 'del') {
+    if (role !== 'admin') return { ok: false, error: '삭제는 관리자만 할 수 있습니다.' };
+    list.splice(i, 1);
+  } else {
+    return { ok: false, error: '알 수 없는 요청' };
+  }
+  setSetting('worklist', list);
+  return { ok: true, work: list };
 }
 
 function submit(p) {

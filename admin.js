@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const IDLE_MS = 15 * 60 * 1000;
-const S = { role: null, pw: null, recs: [], tpls: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
+const S = { role: null, pw: null, recs: [], tpls: null, work: [], wview: 'todo', wedit: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
 let idle;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
@@ -30,12 +30,12 @@ function loginView(msg = '') {
   const go = async () => {
     $('#go').disabled = true; $('#err').textContent = '';
     S.pw = $('#pw').value;
-    try { S.role = (await api('login')).role || 'admin'; await load(); poke(); main(); }
+    try { S.role = (await api('login')).role || 'admin'; await load(); if (S.role === 'staff') S.tab = 'work'; poke(); main(); }
     catch (e) { S.pw = null; $('#err').textContent = e.message; $('#go').disabled = false; }
   };
   $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
 }
-async function load() { const r = await api('list'); S.recs = r.records || []; S.tpls = normTpl(r.templates); }
+async function load() { const r = await api('list'); S.recs = r.records || []; S.tpls = normTpl(r.templates); S.work = r.work || []; }
 function normTpl(t) {
   if (t && t.items) {
     SA.TEMPLATES.forEach(x => { if (!t.items.some(y => y.id === x.id)) t.items.push({ ...x }); if (x.folder && !t.folders.includes(x.folder)) t.folders.push(x.folder); });
@@ -62,7 +62,7 @@ function header() {
   return `<header><div><b>학생 관리</b><div class="muted">${esc(SA.DEPT)}</div></div>
     <div class="row">${S.role === 'staff' ? '<span class="badge" style="align-self:center">조교</span>' : ''}${SA.SHEET_URL && S.role !== 'staff' ? `<a class="btn ghost sm" href="${SA.SHEET_URL}" target="_blank" rel="noopener" style="text-decoration:none">시트 열기</a>` : ''}<button class="btn ghost sm" id="rf">새로고침</button><button class="btn ghost sm" id="lk">잠금</button></div></header>
     ${SAStore.demo ? '<div class="demo">시험 모드: 이 기기 브라우저에만 저장됩니다. 실제 개인정보는 구글 시트 연결 뒤에 입력하세요.</div>' : ''}
-    <div class="tabs">${Object.entries(SA.SECTIONS).filter(([, s]) => !(s.adminOnly && S.role === 'staff')).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
+    <div class="tabs"><button data-t="work" class="${S.tab === 'work' ? 'on' : ''}">업무${openWork().length ? `<span class="new">${openWork().length}</span>` : ''}</button>${Object.entries(SA.SECTIONS).filter(([, s]) => !(s.adminOnly && S.role === 'staff')).map(([k, s]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${s.title}${n(k) ? `<span class="new">${n(k)}</span>` : ''}</button>`).join('')}<button data-t="tpl" class="${S.tab === 'tpl' ? 'on' : ''}">안내 문구</button></div>`;
 }
 function bindHeader() {
   $('#lk').onclick = () => lock();
@@ -70,7 +70,7 @@ function bindHeader() {
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { Object.assign(S, { tab: b.dataset.t, year: 'all', status: 'all', q: '' }); main(); });
 }
 
-function main() { S.tab === 'tpl' ? tplView() : listView(); }
+function main() { clearInterval(wTimer); S.tab === 'tpl' ? tplView() : S.tab === 'work' ? workView() : listView(); }
 
 function listView() {
   const s = sec(), rs = rows(), all = S.recs.filter(r => r.section === S.tab);
@@ -332,6 +332,82 @@ function tplView() {
       T.items = T.items.filter(x => x.id !== t.id); S.open = null; tplView(); await persist('문구를 지웠습니다.');
     };
   }
+}
+
+// 업무 목록(조교용, 관리자도 봄): 완료 체크 후 1분 동안은 목록에 남아 되돌릴 수 있고, 그 뒤 완료 목록으로 옮겨진다
+const DONE_HOLD = 60 * 1000;
+let wTimer, wSync = 0;
+const openWork = () => S.work.filter(w => !w.done || Date.now() - w.doneAt < DONE_HOLD);
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+function dday(due) {
+  if (!due) return '<span class="muted">기한 없음</span>';
+  const n = Math.round((new Date(due + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 864e5);
+  const c = n < 0 ? 'b-불합격' : n <= 2 ? 'b-상담' : '';
+  return `<span class="badge ${c}">${n < 0 ? `${-n}일 지남` : n === 0 ? '오늘까지' : `D-${n}`}</span> <span class="muted">${due.slice(5).replace('-', '.')}</span>`;
+}
+const when = t => { const d = new Date(t); return `${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const who = r => r === 'staff' ? '조교' : r === 'admin' ? '관리자' : '';
+async function workOp(op, item, msg) {
+  try { const r = await api('work', { op, item }); S.work = r.work || S.work; if (msg) toast(msg); }
+  catch (e) { toast(e.message); }
+  workView();
+}
+
+function workView() {
+  clearInterval(wTimer);
+  const now = Date.now(), todo = openWork().sort((a, b) => (a.done - b.done) || ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : a.created - b.created));
+  const done = S.work.filter(w => w.done && now - w.doneAt >= DONE_HOLD).sort((a, b) => b.doneAt - a.doneAt);
+  const late = todo.filter(w => !w.done && w.due && w.due < today()).length;
+  const item = w => {
+    if (S.wedit === w.id) return `<div class="witem"><div class="form grow">
+      <label class="field full"><span>업무</span><input class="input" id="we_t" value="${esc(w.title)}"></label>
+      <label class="field"><span>기한</span><input class="input" type="date" id="we_d" value="${esc(w.due)}"></label>
+      <label class="field"><span>메모</span><input class="input" id="we_m" value="${esc(w.memo)}"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="we_s">저장</button><button class="btn ghost sm" id="we_x">닫기</button><span class="grow"></span>${S.role === 'admin' ? `<button class="btn red sm" data-wdel="${w.id}">삭제</button>` : ''}</div></div>`;
+    const left = w.done ? Math.max(0, Math.ceil((DONE_HOLD - (now - w.doneAt)) / 1000)) : 0;
+    return `<div class="witem ${w.done ? 'wdone' : ''}"><label class="wchk"><input type="checkbox" data-wck="${w.id}" ${w.done ? 'checked' : ''}></label>
+      <div class="grow" data-wed="${w.id}" style="cursor:pointer"><div class="wt">${esc(w.title)}</div>
+      <div class="note">${w.done ? `${left}초 뒤 완료 목록으로 옮겨집니다. 잘못 눌렀으면 체크를 다시 눌러 되돌리세요.` : `${dday(w.due)}${w.memo ? ` · ${esc(w.memo)}` : ''}`}</div></div></div>`;
+  };
+  app.innerHTML = header() + `
+    <div class="stats"><div class="stat"><div class="k">할 일</div><div class="v">${todo.filter(w => !w.done).length}<small>건</small></div></div>
+      <div class="stat"><div class="k">기한 지남</div><div class="v" style="${late ? 'color:var(--r)' : ''}">${late}<small>건</small></div></div>
+      <div class="stat"><div class="k">오늘까지</div><div class="v">${todo.filter(w => !w.done && w.due === today()).length}<small>건</small></div></div>
+      <div class="stat"><div class="k">완료</div><div class="v">${done.length}<small>건</small></div></div></div>
+    <div class="tabs"><button data-wv="todo" class="${S.wview === 'todo' ? 'on' : ''}">할 일</button><button data-wv="done" class="${S.wview === 'done' ? 'on' : ''}">완료된 업무 ${done.length}</button></div>
+    ${S.wview === 'todo' ? `<div class="card"><div class="row">
+        <input class="input grow" id="wn_t" placeholder="새 업무 (예: 국가장학금 미신청자 연락)" style="min-width:200px">
+        <input class="input" type="date" id="wn_d" style="width:auto"><button class="btn" id="wn_a">추가</button></div>
+        <input class="input" id="wn_m" placeholder="메모 (선택)" style="margin-top:8px"></div>
+      <div class="card">${todo.map(item).join('') || '<div class="muted" style="text-align:center;padding:24px">남은 업무가 없습니다.</div>'}</div>
+      <p class="note">체크하면 1분 동안 이 목록에 남아 있다가 [완료된 업무]로 옮겨집니다. 업무를 누르면 내용·기한을 고칠 수 있습니다.</p>`
+    : `<div class="card"><div class="tw"><table><thead><tr><th>업무</th><th>기한</th><th>완료</th><th>처리</th><th></th></tr></thead><tbody>
+        ${done.map(w => `<tr style="cursor:default"><td style="text-align:left;white-space:normal">${esc(w.title)}${w.memo ? `<div class="note">${esc(w.memo)}</div>` : ''}</td><td>${esc(w.due || '-')}</td><td>${when(w.doneAt)}</td><td>${who(w.doneBy)}</td>
+        <td><button class="btn ghost sm" data-wback="${w.id}">되돌리기</button>${S.role === 'admin' ? ` <button class="btn red sm" data-wdel="${w.id}">삭제</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted" style="padding:24px">완료된 업무가 없습니다.</td></tr>'}
+      </tbody></table></div></div>`}`;
+  bindHeader();
+  app.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.wview = b.dataset.wv; S.wedit = null; workView(); });
+  if ($('#wn_a')) {
+    const add = () => { const t = $('#wn_t').value.trim(); if (!t) { $('#wn_t').focus(); return; } workOp('add', { title: t, due: $('#wn_d').value, memo: $('#wn_m').value.trim() }, '업무를 추가했습니다.'); };
+    $('#wn_a').onclick = add; $('#wn_t').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) add(); };
+  }
+  app.querySelectorAll('[data-wck]').forEach(c => c.onchange = () => {
+    const w = S.work.find(x => x.id === c.dataset.wck); w.done = c.checked; w.doneAt = c.checked ? Date.now() : 0; workView();
+    workOp('done', { id: w.id, done: c.checked });
+  });
+  app.querySelectorAll('[data-wed]').forEach(d => d.onclick = () => { S.wedit = d.dataset.wed; workView(); });
+  app.querySelectorAll('[data-wback]').forEach(b => b.onclick = () => workOp('done', { id: b.dataset.wback, done: false }, '할 일로 되돌렸습니다.'));
+  app.querySelectorAll('[data-wdel]').forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = '한 번 더'; return; } S.wedit = null; workOp('del', { id: b.dataset.wdel }, '삭제했습니다.'); }; });
+  if ($('#we_s')) {
+    $('#we_s').onclick = () => { const id = S.wedit; S.wedit = null; workOp('edit', { id, title: $('#we_t').value, due: $('#we_d').value, memo: $('#we_m').value }, '저장했습니다.'); };
+    $('#we_x').onclick = () => { S.wedit = null; workView(); };
+  }
+  // 1초마다 남은 시간을 고치고, 30초마다 서버에서 다시 받아 다른 사람이 고친 것도 보이게 한다
+  wTimer = setInterval(async () => {
+    if (S.tab !== 'work' || !S.pw || S.wedit || document.activeElement?.closest?.('.card input')) return;
+    if (Date.now() - wSync > 30000) { wSync = Date.now(); try { S.work = (await api('worklist')).work || S.work; } catch {} }
+    if (S.work.some(w => w.done && Date.now() - w.doneAt < DONE_HOLD + 1500) || Date.now() - wSync < 1200) workView();
+  }, 1000);
 }
 
 loginView();
