@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const IDLE_MS = 15 * 60 * 1000;
-const S = { role: null, pw: null, recs: [], tpls: null, work: [], wview: 'todo', wedit: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
+const S = { role: null, pw: null, recs: [], tpls: null, work: [], wview: 'todo', wedit: null, wmon: null, wsel: null, tab: 'applicant', year: 'all', status: 'all', q: '', folder: 'all', open: null };
 let idle;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
@@ -353,6 +353,32 @@ async function workOp(op, item, msg) {
   workView();
 }
 
+// 달력: 기한이 있는 업무를 날짜 칸에 모두 보여 준다(할 일·완료 모두)
+function calView() {
+  const t = today(); if (!S.wmon) S.wmon = t.slice(0, 7);
+  const [y, m] = S.wmon.split('-').map(Number), first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
+  const pad = n => String(n).padStart(2, '0'), byDay = {};
+  S.work.filter(w => w.due && w.due.startsWith(S.wmon)).forEach(w => (byDay[w.due] = byDay[w.due] || []).push(w));
+  const noDue = S.work.filter(w => !w.due && !w.done).length;
+  let cells = '';
+  for (let i = 0; i < first.getDay(); i++) cells += '<div class="cday off"></div>';
+  for (let d = 1; d <= days; d++) {
+    const k = `${S.wmon}-${pad(d)}`, list = (byDay[k] || []).sort((a, b) => a.done - b.done), wd = (first.getDay() + d - 1) % 7;
+    cells += `<div class="cday ${k === t ? 'today' : ''} ${k === S.wsel ? 'sel' : ''} ${wd === 0 ? 'sun' : wd === 6 ? 'sat' : ''}" data-cday="${k}"><div class="cn">${d}</div>
+      ${list.slice(0, 3).map(w => `<div class="cev ${w.done ? 'done' : k < t ? 'late' : ''}" data-cev="${w.id}" title="${esc(w.title)}">${esc(w.title)}</div>`).join('')}
+      ${list.length > 3 ? `<div class="cmore">+${list.length - 3}</div>` : ''}</div>`;
+  }
+  const sel = S.wsel ? S.work.filter(w => w.due === S.wsel).sort((a, b) => a.done - b.done) : [];
+  return `<div class="card cal"><div class="row" style="margin-bottom:10px"><button class="btn ghost sm" data-cm="-1">‹</button>
+      <b class="grow" style="text-align:center;font-size:16px">${y}년 ${m}월</b><button class="btn ghost sm" data-cm="1">›</button></div>
+    ${S.wmon !== t.slice(0, 7) ? '<div style="text-align:center;margin:-4px 0 8px"><button class="btn ghost sm" data-cm="0">이번 달</button></div>' : ''}
+    <div class="cgrid">${'일월화수목금토'.split('').map((d, i) => `<div class="chd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('')}${cells}</div>
+    ${S.wsel ? `<div class="csel"><div class="row"><b class="grow">${S.wsel.slice(5).replace('-', '월 ')}일</b><button class="btn ghost sm" data-cclose>닫기</button></div>
+      ${sel.map(w => `<div class="note" style="margin-top:6px">${w.done ? '✓ ' : ''}<span data-cev="${w.id}" style="cursor:pointer;${w.done ? 'text-decoration:line-through' : 'color:var(--ink)'}">${esc(w.title)}</span></div>`).join('') || '<div class="note" style="margin-top:6px">이 날 기한인 업무가 없습니다.</div>'}
+      ${S.wview === 'todo' ? '<div class="note" style="margin-top:6px">새 업무를 입력하면 이 날짜가 기한으로 들어갑니다.</div>' : ''}</div>` : ''}
+    <p class="note" style="margin:10px 0 0">날짜를 누르면 그날 업무를 보고, 그 날짜로 새 업무를 넣을 수 있습니다.${noDue ? ` 기한 없는 할 일 ${noDue}건은 달력에 나오지 않습니다.` : ''}</p></div>`;
+}
+
 function workView() {
   clearInterval(wTimer);
   const now = Date.now(), todo = openWork().sort((a, b) => (a.done - b.done) || ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : a.created - b.created));
@@ -375,6 +401,7 @@ function workView() {
       <div class="stat"><div class="k">오늘까지</div><div class="v">${todo.filter(w => !w.done && w.due === today()).length}<small>건</small></div></div>
       <div class="stat"><div class="k">완료</div><div class="v">${done.length}<small>건</small></div></div></div>
     <div class="tabs"><button data-wv="todo" class="${S.wview === 'todo' ? 'on' : ''}">할 일</button><button data-wv="done" class="${S.wview === 'done' ? 'on' : ''}">완료된 업무 ${done.length}</button></div>
+    <div class="wsplit"><div class="wmain">
     ${S.wview === 'todo' ? `<div class="card"><div class="row">
         <input class="input grow" id="wn_t" placeholder="새 업무 (예: 국가장학금 미신청자 연락)" style="min-width:200px">
         <input class="input" type="date" id="wn_d" style="width:auto"><button class="btn" id="wn_a">추가</button></div>
@@ -384,8 +411,22 @@ function workView() {
     : `<div class="card"><div class="tw"><table><thead><tr><th>업무</th><th>기한</th><th>완료</th><th>처리</th><th></th></tr></thead><tbody>
         ${done.map(w => `<tr style="cursor:default"><td style="text-align:left;white-space:normal">${esc(w.title)}${w.memo ? `<div class="note">${esc(w.memo)}</div>` : ''}</td><td>${esc(w.due || '-')}</td><td>${when(w.doneAt)}</td><td>${who(w.doneBy)}</td>
         <td><button class="btn ghost sm" data-wback="${w.id}">되돌리기</button>${S.role === 'admin' ? ` <button class="btn red sm" data-wdel="${w.id}">삭제</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted" style="padding:24px">완료된 업무가 없습니다.</td></tr>'}
-      </tbody></table></div></div>`}`;
+      </tbody></table></div></div>`}
+    </div><div class="wside">${calView()}</div></div>`;
   bindHeader();
+  if (S.wsel && $('#wn_d') && !$('#wn_d').value) $('#wn_d').value = S.wsel;
+  app.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => {
+    const n = +b.dataset.cm; if (!n) S.wmon = today().slice(0, 7);
+    else { const [y, m] = S.wmon.split('-').map(Number), d = new Date(y, m - 1 + n, 1); S.wmon = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+    workView();
+  });
+  app.querySelectorAll('[data-cday]').forEach(c => c.onclick = e => { if (e.target.closest('[data-cev]')) return; S.wsel = S.wsel === c.dataset.cday ? null : c.dataset.cday; workView(); });
+  app.querySelectorAll('[data-cev]').forEach(c => c.onclick = () => {
+    const w = S.work.find(x => x.id === c.dataset.cev); if (!w) return;
+    const gone = w.done && Date.now() - w.doneAt >= DONE_HOLD;
+    S.wview = gone ? 'done' : 'todo'; S.wedit = gone ? null : w.id; S.wsel = w.due || null; workView();
+  });
+  $('[data-cclose]') && ($('[data-cclose]').onclick = () => { S.wsel = null; workView(); });
   app.querySelectorAll('[data-wv]').forEach(b => b.onclick = () => { S.wview = b.dataset.wv; S.wedit = null; workView(); });
   if ($('#wn_a')) {
     const add = () => { const t = $('#wn_t').value.trim(); if (!t) { $('#wn_t').focus(); return; } workOp('add', { title: t, due: $('#wn_d').value, memo: $('#wn_m').value.trim() }, '업무를 추가했습니다.'); };
