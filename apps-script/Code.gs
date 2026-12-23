@@ -75,8 +75,12 @@ function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
     if (p.action === 'submit') return out(submit(p));
+    const member = campus(p);
+    if (member) return out(member);
     const role = checkPw(p.pw);
     if (p.action === 'login') return out({ ok: true, role: role });
+    const desk = campusAdmin(p, role);
+    if (desk) return out(desk);
     if (role !== 'admin') {
       const touches = [].concat(p.record || [], p.records || []).some(r => r && ADMIN_ONLY.indexOf(r.section) >= 0);
       if (touches) return out({ ok: false, error: '상담 기록은 관리자만 다룰 수 있습니다.' });

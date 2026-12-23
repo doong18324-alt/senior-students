@@ -1,0 +1,2 @@
+{ "name": "광주보건대 시니어운동처방학과", "short_name": "우리 학과", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#f5f5f7", "theme_color": "#f5f5f7",
+  "icons": [ { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" } ] }
