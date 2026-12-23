@@ -17,9 +17,12 @@ const D = s => new Date(s + 'T00:00:00');
 const md = s => { const d = D(s); return `${d.getMonth() + 1}월 ${d.getDate()}일`; }, mdw = s => `${md(s)} ${W[D(s).getDay()]}요일`;
 const left = s => { const n = Math.round((D(s) - D(today())) / 864e5); return n < 0 ? '마감' : n === 0 ? '오늘까지' : n === 1 ? '내일까지' : n <= 7 ? `${n}일 남음` : `${md(s)}까지`; };
 async function copy(t, m = '복사했습니다') { try { await navigator.clipboard.writeText(t); } catch { const e = document.createElement('textarea'); e.value = t; document.body.append(e); e.select(); document.execCommand('copy'); e.remove(); } toast(m); }
+// 서버(Apps Script) 새 버전을 배포한 뒤 true로 바꿉니다. 그 전에는 서버를 부르지 않습니다.
+const SERVER_READY = false;
 let gas;
 async function call(action, p = {}) {
   if (DEMO) { gas = gas || await loadDemo(); await new Promise(r => setTimeout(r, 120)); return gas.call({ action, ...p }); }
+  if (!SERVER_READY) throw new Error('아직 준비 중입니다. 곧 열겠습니다.');
   let r; try { r = await fetch(SA.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, ...p }) }); } catch { throw new Error('인터넷 연결을 확인해 주세요.'); }
   if (!r.ok) throw new Error('잠시 뒤 다시 해 주세요.');
   return r.json();
